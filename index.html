@@ -70,9 +70,9 @@ let draft = null;                              // 새 라운드 설정 중 데�
 const REL_LABEL = {'-2':'이글','-1':'버디','0':'파','1':'보기','2':'더블','3':'트리플','4':'쿼드','5':'+5'};
 const DRV_LABEL = {F:'페어웨이', R:'러프', B:'벙커', X:'실패(OB 등)'};
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,10) };
-// dir: 티샷 미스 방향 L/R · dist: 핀까지 거리 구간 1/2/3 · miss: GIR 실패 위치 S/O/L/R
-// sm: 쇼트게임 시작 거리(m) 구간 상한 · lie: 쇼트게임 라이 B/R/F · zone: 첫 퍼트 걸음수 구간 1~4
-const newHole = () => ({drv:null, gir:null, putts:null, rel:null, pen:0, dir:null, dist:null, miss:null, sm:null, lie:null, zone:null});
+// dir: 티샷 미스 방향 L/R · dist: 아이언/그린 공략 핀까지 거리 구간 1/2/3 · miss: GIR 실패 위치 S/O/L/R
+// sm: 어프로치 시작 거리(m) 구간 상한 · lie: 어프로치 라이 B/R/F · zone: 첫 퍼트 걸음수 구간 1~4 · contact: 어프로치 컨택트 G/T/D
+const newHole = () => ({drv:null, gir:null, putts:null, rel:null, pen:0, dir:null, dist:null, miss:null, sm:null, lie:null, zone:null, contact:null});
 const NUM_KEYS = new Set(['putts','rel','dist','sm','zone']);
 const OPT = {
   dir:  [['L','좌'],['R','우']],
@@ -81,6 +81,7 @@ const OPT = {
   sm:   [[5,'~5m'],[10,'6~10'],[15,'11~15'],[20,'16~20'],[30,'21~30'],[40,'31m+']],
   lie:  [['B','벙커'],['R','러프'],['F','프린지']],
   zone: [[1,'1~3'],[2,'4~8'],[3,'9~15'],[4,'16+']],
+  contact: [['G','정타'],['T','탑·얇음'],['D','뒤땅·두꺼움']],
 };
 // 이전 버전에서 저장된 라운드에 새 필드 기본값을 채운다
 rounds.forEach(r => { r.holes = r.holes.map(h => ({...newHole(), ...h})); });
@@ -89,6 +90,7 @@ const dirOf  = (h, par) => (par >= 4 && h.drv && h.drv !== 'F') ? h.dir : null;
 const missOf = h => h.gir === false ? h.miss : null;
 const smOf   = h => h.gir === false ? h.sm : null;
 const lieOf  = h => h.gir === false ? h.lie : null;
+const contactOf = h => h.gir === false ? h.contact : null;
 
 function persist(){ save('golf.rounds', rounds); save('golf.courses', courses); }
 function isDone(r, i){ const h = r.holes[i], p = r.pars[i];
@@ -157,14 +159,15 @@ function holeScreen(){
       ${grp('drv', [['F','페어웨이'],['R','러프'],['B','벙커']])}
       <div style="height:8px"></div>${grp('drv', [['X','실패 (OB·해저드 등)']], 'warn')}
       ${h.drv && h.drv!=='F' ? `<div class="sub">미스 방향</div>${sg('dir')}` : ''}</div>` : ''}
-    <div class="card"><label style="margin-top:0">핀까지 거리 (어프로치${par===3?' · 티샷':''})</label>${sg('dist')}</div>
+    <div class="card"><label style="margin-top:0">아이언/그린 공략 · 핀까지 거리${par===3?' (티샷)':''}</label>${sg('dist')}</div>
     <div class="card"><label style="margin-top:0">GIR (${par===3?'1':par===4?'2':'3'}타 만에 온그린)</label>
       ${grp('gir', [[true,'성공'],[false,'실패']])}
       ${h.gir===false ? `<div class="sub">미스 위치</div>${sg('miss')}
       <div class="info">SCM(파 세이브): ${scm===null?'-':scm?'<b>성공</b>':'실패'}<span class="tag">스코어로 자동 판정</span></div>`:''}</div>
-    ${h.gir===false ? `<div class="card"><label style="margin-top:0">쇼트게임 · 볼에서 핀까지 (거리측정기)</label>${sg('sm')}
-      <div class="sub">라이</div>${sg('lie')}</div>` : ''}
-    <div class="card"><label style="margin-top:0">첫 퍼트 거리 (걸음수${h.gir===false?' · 칩 후':''})</label>${sg('zone')}</div>
+    ${h.gir===false ? `<div class="card"><label style="margin-top:0">어프로치 · 볼에서 핀까지 (거리측정기)</label>${sg('sm')}
+      <div class="sub">라이</div>${sg('lie')}
+      <div class="sub">컨택트</div>${sg('contact')}</div>` : ''}
+    <div class="card"><label style="margin-top:0">첫 퍼트 거리 (걸음수${h.gir===false?' · 어프로치 후':''})</label>${sg('zone')}</div>
     <div class="card"><label style="margin-top:0">퍼팅 수</label>
       ${grp('putts', [0,1,2,3,4,5].map(n=>[n, n===5?'5+':n]))}</div>
     <div class="card"><label style="margin-top:0">홀 스코어 (파 대비)</label>
@@ -216,8 +219,8 @@ function summary(){
     ['페널티 타수', s.pen],
     ['티샷 미스 방향', `좌 ${s.dirL} · 우 ${s.dirR}`],
     ['GIR 미스 위치', `짧 ${s.miss.S} · 긴 ${s.miss.O} · 좌 ${s.miss.L} · 우 ${s.miss.R}`],
-    ['어프로치 3걸음 이내', s.apZ.n ? `${s.apZ.z1}/${s.apZ.n}` : '-'],
-    ['칩 후 3걸음 이내', s.chipZ.n ? `${s.chipZ.z1}/${s.chipZ.n}` : '-']];
+    ['아이언 후 3걸음 이내', s.apZ.n ? `${s.apZ.z1}/${s.apZ.n}` : '-'],
+    ['어프로치 후 3걸음 이내', s.chipZ.n ? `${s.chipZ.z1}/${s.chipZ.n}` : '-']];
   $app.innerHTML = `<h1>${esc(cur.course)}</h1><div class="muted">${esc(cur.date)}${cur.partners?' · '+esc(cur.partners):''}${cur.caddie?' · 캐디 '+esc(cur.caddie):''}</div>
     <div class="card" style="margin-top:12px"><table>${rows.map(([a,b])=>`<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table></div>
     <div class="row"><button class="btn" data-act="goHole" data-i="${Math.max(0,cur.holes.findIndex((_,i)=>!isDone(cur,i)))}">홀 입력으로</button>
@@ -228,14 +231,14 @@ function summary(){
 // ---------- CSV 내보내기 ----------
 function csvOf(list){
   const q = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
-  const out = ['round_id,date,course,partners,caddie,hole,par,drive,gir,scm,putts,rel,penalty,drive_dir,app_dist,gir_miss,short_m,short_lie,first_putt_zone'];
+  const out = ['round_id,date,course,partners,caddie,hole,par,drive,gir,scm,putts,rel,penalty,drive_dir,app_dist,gir_miss,short_m,short_lie,first_putt_zone,short_contact'];
   let skipped = 0;
   for (const r of list) r.holes.forEach((h,i)=>{
     if (!isDone(r,i)) { skipped++; return; }
     const scm = scmOf(h);
     out.push([r.id, r.date, r.course, r.partners, r.caddie, i+1, r.pars[i], r.pars[i]===3?'':h.drv,
       h.gir?1:0, scm===null?'':scm, h.putts, h.rel, h.pen,
-      dirOf(h, r.pars[i]), h.dist, missOf(h), smOf(h), lieOf(h), h.zone].map(q).join(','));
+      dirOf(h, r.pars[i]), h.dist, missOf(h), smOf(h), lieOf(h), h.zone, contactOf(h)].map(q).join(','));
   });
   return {text: out.join('\n'), skipped};
 }
